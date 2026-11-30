@@ -76,7 +76,7 @@ export async function sendWebPush(subscription: { endpoint: string; p256dh: stri
       'Content-Type': 'application/octet-stream',
       'Content-Encoding': 'aes128gcm',
       TTL: '86400',
-      Urgency: 'normal',
+      Urgency: 'high',
     },
     body: encrypted,
   })

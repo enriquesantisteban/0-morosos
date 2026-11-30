@@ -81,6 +81,7 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
   const [pushEnabled, setPushEnabled] = useState(false)
   const [pushPermissionDenied, setPushPermissionDenied] = useState(false)
   const [pushBusy, setPushBusy] = useState(false)
+  const [pushRegistration, setPushRegistration] = useState<ServiceWorkerRegistration | null>(null)
   const [saving, setSaving] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [invoiceFile, setInvoiceFile] = useState<File | null>(null)
@@ -158,9 +159,16 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
   useEffect(() => {
     if (!vapidPublicKey || !('Notification' in window) || !('serviceWorker' in navigator)) return
     setPushPermissionDenied(Notification.permission === 'denied')
-    void navigator.serviceWorker.getRegistration('/').then((registration) => registration?.pushManager.getSubscription()).then((subscription) => {
+    let active = true
+    void navigator.serviceWorker.register('/sw.js', { scope: '/' }).then((registration) => {
+      if (!active) return null
+      setPushRegistration(registration)
+      return registration.pushManager.getSubscription()
+    }).then((subscription) => {
+      if (!active) return
       setPushEnabled(Boolean(subscription))
     }).catch(() => {})
+    return () => { active = false }
   }, [])
 
   useEffect(() => {
@@ -794,8 +802,8 @@ const refreshDashboard = useCallback(async () => {
       notify('Permite las notificaciones si también quieres recibir avisos push en este dispositivo.')
         return
       }
-      const registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' })
-      const subscription = await registration.pushManager.getSubscription() || await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: decodeVapidKey(vapidPublicKey) as BufferSource })
+      if (!pushRegistration) throw new Error('El servicio de notificaciones aún se está preparando. Inténtalo de nuevo en unos segundos.')
+      const subscription = await pushRegistration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: decodeVapidKey(vapidPublicKey) as BufferSource })
       const response = await fetch('/api/recordatorios/suscripcion', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(subscription.toJSON()) })
       if (!response.ok) {
         const result = await response.json().catch(() => ({}))

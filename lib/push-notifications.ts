@@ -16,10 +16,11 @@ export async function sendPushToUsers(floorId: string, userIds: string[], title:
         if (response.status === 404 || response.status === 410) {
           await db.delete(pushSubscriptions).where(eq(pushSubscriptions.id, subscription.id))
         } else if (!response.ok) {
-          console.warn('Web Push delivery rejected', { status: response.status })
+          const reason = await response.text().catch(() => '')
+          console.warn('Web Push delivery rejected', { status: response.status, reason: reason.slice(0, 300) })
         }
-      } catch {
-        console.warn('Web Push delivery failed before acceptance')
+      } catch (error) {
+        console.warn('Web Push delivery failed before acceptance', { error: error instanceof Error ? error.message : 'unknown error' })
       }
     }))
   } catch {
