@@ -8,6 +8,7 @@ import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm'
 import { headers } from 'next/headers'
 import { revalidatePath } from 'next/cache'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { sendPushToUsers } from '@/lib/push-notifications'
 
 const allowedTypes = ['Alquiler', 'Luz', 'Agua', 'Basura', 'Comunidad', 'Internet', 'Compras', 'Otros'] as const
 
@@ -291,6 +292,9 @@ export async function createExpense(input: ExpenseInput) {
   if (value.invoicePath && (!value.invoicePath.startsWith(`facturas/${floor.id}/`) || value.invoicePath.includes('..'))) throw new Error('La factura no pertenece a este piso.')
   if (value.invoiceName && value.invoiceName.length > 120) throw new Error('El nombre de la factura es demasiado largo.')
   const id = randomUUID()
+  let pushRecipients: string[] = []
+  let pushTitle = ''
+  let pushBody = ''
   await db.transaction(async (tx) => {
     await tx.insert(expenses).values({ id, floorId: floor.id, title: value.title, type: value.type, amount: value.amount.toFixed(2), date: value.date, periodStart: value.periodStart || null, periodEnd: value.periodEnd || null, rentMonth: value.rentMonth || null, note: value.note?.trim() || null, createdBy: user.id, invoicePath: value.invoicePath || null, invoiceName: value.invoiceName || null, isPrivate })
     if (isPrivate) {
@@ -303,6 +307,9 @@ export async function createExpense(input: ExpenseInput) {
       await tx.insert(requests).values({ id: requestId, floorId: floor.id, expenseId: id, sentBy: user.id, reason: 'Nuevo gasto', proposal, status: 'pendiente' })
       const admins = await tx.select({ userId: members.userId }).from(members).where(and(eq(members.floorId, floor.id), eq(members.role, 'admin')))
       if (admins.length) await tx.insert(notifications).values(admins.map(({ userId }) => ({ id: randomUUID(), floorId: floor.id, userId, title: 'Nuevo gasto pendiente', message: `${value.title}: ${value.amount.toFixed(2)} €`, targetType: 'request', targetId: requestId })))
+      pushRecipients = admins.map(({ userId }) => userId).filter((userId) => userId !== user.id)
+      pushTitle = 'Nuevo gasto pendiente'
+      pushBody = `${user.name}: ${value.title} · ${value.amount.toFixed(2)} €`
       return
     }
     await tx.insert(history).values({ id: randomUUID(), floorId: floor.id, expenseId: id, actorId: user.id, action: 'creado', next: value })
@@ -310,7 +317,11 @@ export async function createExpense(input: ExpenseInput) {
     const recipients = await tx.select({ userId: members.userId }).from(members).where(eq(members.floorId, floor.id))
     const rows = recipients.filter((row) => row.userId !== user.id).map(({ userId }) => ({ id: randomUUID(), floorId: floor.id, userId, title: 'Nuevo gasto', message: `${value.title}: ${value.amount.toFixed(2)} €`, targetType: 'expense', targetId: id }))
     if (rows.length) await tx.insert(notifications).values(rows)
+    pushRecipients = rows.map(({ userId }) => userId)
+    pushTitle = 'Nuevo gasto'
+    pushBody = `${user.name}: ${value.title} · ${value.amount.toFixed(2)} €`
   })
+  await sendPushToUsers(floor.id, pushRecipients, pushTitle, pushBody)
   revalidatePath('/')
   return { id }
 }
@@ -338,6 +349,7 @@ export async function updateExpense(id: string, input: ExpenseInput) {
     invoiceName: value.invoiceName || previous.invoiceName,
     updatedAt: new Date(),
   }
+  let pushRecipients: string[] = []
   await db.transaction(async (tx) => {
     await tx.update(expenses).set(next).where(and(eq(expenses.id, id), eq(expenses.floorId, floor.id)))
     await tx.insert(history).values({ id: randomUUID(), floorId: floor.id, expenseId: id, actorId: user.id, action: 'editado', previous, next })
@@ -346,8 +358,10 @@ export async function updateExpense(id: string, input: ExpenseInput) {
       const recipients = await tx.select({ userId: members.userId }).from(members).where(eq(members.floorId, floor.id))
       const rows = recipients.filter(({ userId }) => userId !== user.id).map(({ userId }) => ({ id: randomUUID(), floorId: floor.id, userId, title: 'Gasto actualizado', message: value.title, targetType: 'expense', targetId: id }))
       if (rows.length) await tx.insert(notifications).values(rows)
+      pushRecipients = rows.map(({ userId }) => userId)
     }
   })
+  await sendPushToUsers(floor.id, pushRecipients, 'Gasto actualizado', `${user.name}: ${value.title}`)
   revalidatePath('/')
 }
 
@@ -356,6 +370,7 @@ export async function deleteExpense(id: string) {
   const [previous] = await db.select().from(expenses).where(and(eq(expenses.id, id), eq(expenses.floorId, floor.id))).limit(1)
   if (!previous) throw new Error('No encontramos ese gasto en tu piso.')
   if (previous.isPrivate ? previous.createdBy !== user.id : membership.role !== 'admin' && floor.adminId !== user.id) throw new Error('No encontramos ese gasto en tu piso.')
+  let pushRecipients: string[] = []
   await db.transaction(async (tx) => {
     await tx.insert(history).values({ id: randomUUID(), floorId: floor.id, expenseId: id, actorId: user.id, action: 'eliminado', previous, next: null })
     await tx.delete(expenses).where(and(eq(expenses.id, id), eq(expenses.floorId, floor.id)))
@@ -363,8 +378,10 @@ export async function deleteExpense(id: string) {
       const recipients = await tx.select({ userId: members.userId }).from(members).where(eq(members.floorId, floor.id))
       const rows = recipients.filter(({ userId }) => userId !== user.id).map(({ userId }) => ({ id: randomUUID(), floorId: floor.id, userId, title: 'Gasto eliminado', message: previous.title }))
       if (rows.length) await tx.insert(notifications).values(rows)
+      pushRecipients = rows.map(({ userId }) => userId)
     }
   })
+  await sendPushToUsers(floor.id, pushRecipients, 'Gasto eliminado', `${user.name}: ${previous.title}`)
   if (previous.invoicePath) await del(previous.invoicePath).catch(() => undefined)
   revalidatePath('/')
 }
@@ -378,11 +395,14 @@ export async function submitExpenseRequest(expenseId: string, reason: string, pr
   if (expense.isPrivate) throw new Error('Los gastos privados no pueden compartirse como gasto del piso.')
   const safeProposal = Object.fromEntries(Object.entries(proposal).filter(([key]) => ['title', 'type', 'amount', 'date', 'note', 'periodStart', 'periodEnd', 'rentMonth'].includes(key)))
   const id = randomUUID()
+  let pushRecipients: string[] = []
   await db.transaction(async (tx) => {
     await tx.insert(requests).values({ id, floorId: floor.id, expenseId, sentBy: user.id, reason: reason.trim(), proposal: safeProposal, status: 'pendiente' })
     const admins = await tx.select({ userId: members.userId }).from(members).where(and(eq(members.floorId, floor.id), eq(members.role, 'admin')))
     if (admins.length) await tx.insert(notifications).values(admins.map(({ userId }) => ({ id: randomUUID(), floorId: floor.id, userId, title: 'Nueva solicitud de cambio', message: reason.trim(), targetType: 'request', targetId: id })))
+    pushRecipients = admins.map(({ userId }) => userId).filter((userId) => userId !== user.id)
   })
+  await sendPushToUsers(floor.id, pushRecipients, 'Nueva solicitud de cambio', `${user.name}: ${reason.trim()}`)
   revalidatePath('/')
   return { id }
 }
@@ -421,6 +441,7 @@ export async function resolveExpenseRequest(id: string, decision: 'aprobada' | '
     await tx.update(requests).set({ status: decision, resolvedBy: user.id, resolvedAt: new Date() }).where(and(eq(requests.id, id), eq(requests.floorId, floor.id), eq(requests.status, 'pendiente')))
     await tx.insert(notifications).values({ id: randomUUID(), floorId: floor.id, userId: pending.sentBy, title: decision === 'aprobada' ? 'Solicitud aprobada' : 'Solicitud rechazada', message: pending.reason, targetType: 'expense', targetId: pending.expenseId })
   })
+  await sendPushToUsers(floor.id, [pending.sentBy], decision === 'aprobada' ? 'Solicitud aprobada' : 'Solicitud rechazada', pending.reason)
   revalidatePath('/')
 }
 
@@ -470,6 +491,7 @@ export async function markExpensePaid(expenseId: string) {
   const splitPayload = splitEntry?.next as { mode?: SplitMode; allocations?: Record<string, number> } | null
   const amount = calculateShares(Number(expense.amount), memberRows.map((member) => member.userId), splitPayload?.mode || 'igual', splitPayload?.allocations || {})[user.id] || 0
   if (amount <= 0) throw new Error('Este gasto no te asigna ninguna parte.')
+  let pushRecipients: string[] = []
   await db.transaction(async (tx) => {
     if (isAdmin) {
       await tx.insert(history).values({ id: randomUUID(), floorId: floor.id, expenseId, actorId: user.id, action: 'pago_confirmado', next: { memberId: user.id, amount, direct: true } })
@@ -479,8 +501,10 @@ export async function markExpensePaid(expenseId: string) {
       const admins = await tx.select({ userId: members.userId }).from(members).where(and(eq(members.floorId, floor.id), eq(members.role, 'admin')))
       const rows = admins.filter(({ userId }) => userId !== user.id).map(({ userId }) => ({ id: randomUUID(), floorId: floor.id, userId, title: 'Pago pendiente de confirmar', message: `${user.name}: ${amount.toFixed(2)} € · ${expense.title}`, targetType: 'payment', targetId: paymentId }))
       if (rows.length) await tx.insert(notifications).values(rows)
+      pushRecipients = rows.map(({ userId }) => userId)
     }
   })
+  await sendPushToUsers(floor.id, pushRecipients, 'Pago pendiente de confirmar', `${user.name}: ${amount.toFixed(2)} € · ${expense.title}`)
   revalidatePath('/')
 }
 
@@ -497,6 +521,7 @@ export async function resolvePayment(id: string, decision: 'confirmado' | 'recha
     await tx.insert(history).values({ id: randomUUID(), floorId: floor.id, expenseId: payment.expenseId, actorId: user.id, action: decision === 'confirmado' ? 'pago_confirmado' : 'pago_rechazado', previous: payment.next, next: { requestHistoryId: id, memberId, amount } })
     await tx.insert(notifications).values({ id: randomUUID(), floorId: floor.id, userId: memberId, title: decision === 'confirmado' ? 'Pago confirmado' : 'Pago rechazado', message: decision === 'confirmado' ? `Se ha confirmado tu parte de ${amount.toFixed(2)} €.` : 'La administración no ha podido confirmar el pago. Puedes volver a marcarlo cuando se haya realizado.' })
   })
+  await sendPushToUsers(floor.id, [memberId], decision === 'confirmado' ? 'Pago confirmado' : 'Pago rechazado', decision === 'confirmado' ? `Se ha confirmado tu parte de ${amount.toFixed(2)} €.` : 'La administración no ha podido confirmar el pago.')
   revalidatePath('/')
 }
 
@@ -540,6 +565,7 @@ export async function markMemberExpensePaid(expenseId: string, memberId: string)
     await tx.insert(history).values({ id: randomUUID(), floorId: floor.id, expenseId, actorId: user.id, action: 'pago_confirmado', previous: unresolvedRequestId ? paymentEvents.find((event) => event.id === unresolvedRequestId)?.next : null, next: { ...(unresolvedRequestId ? { requestHistoryId: unresolvedRequestId } : { direct: true }), memberId, amount } })
     if (memberId !== user.id) await tx.insert(notifications).values({ id: randomUUID(), floorId: floor.id, userId: memberId, title: 'Pago registrado', message: `La administración ha marcado tu parte de ${amount.toFixed(2)} € como pagada · ${expense.title}` })
   })
+  if (memberId !== user.id) await sendPushToUsers(floor.id, [memberId], 'Pago registrado', `La administración ha marcado tu parte de ${amount.toFixed(2)} € como pagada · ${expense.title}`)
   revalidatePath('/')
 }
 
@@ -573,6 +599,7 @@ export async function revertMemberExpensePaid(expenseId: string, memberId: strin
     await tx.insert(history).values({ id: randomUUID(), floorId: floor.id, expenseId, actorId: user.id, action: 'pago_revertido', previous: latestMemberEvent?.next, next: { memberId, amount } })
     if (memberId !== user.id) await tx.insert(notifications).values({ id: randomUUID(), floorId: floor.id, userId: memberId, title: 'Pago actualizado', message: `La administración ha marcado tu parte de ${amount.toFixed(2)} € como no pagada · ${expense.title}` })
   })
+  if (memberId !== user.id) await sendPushToUsers(floor.id, [memberId], 'Pago actualizado', `La administración ha marcado tu parte como no pagada · ${expense.title}`)
   revalidatePath('/')
 }
 
