@@ -15,12 +15,14 @@ export async function sendPushToUsers(floorId: string, userIds: string[], title:
         const response = await sendWebPush(subscription, JSON.stringify({ title, body, url, tag: `evento-${Date.now()}` }))
         if (response.status === 404 || response.status === 410) {
           await db.delete(pushSubscriptions).where(eq(pushSubscriptions.id, subscription.id))
+        } else if (!response.ok) {
+          console.warn('Web Push delivery rejected', { status: response.status })
         }
       } catch {
-        // Push delivery is best effort; it must not undo the saved action.
+        console.warn('Web Push delivery failed before acceptance')
       }
     }))
   } catch {
-    // Push delivery is best effort; it must not undo the saved action.
+    console.warn('Web Push subscriptions could not be loaded')
   }
 }

@@ -775,6 +775,12 @@ const refreshDashboard = useCallback(async () => {
       notify('Este navegador no admite las notificaciones del dispositivo.')
       return
     }
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+    const isInstalledWebApp = window.matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true
+    if (isIOS && !isInstalledWebApp) {
+      notify('En iPhone, abre esta web en Safari, compártela y elige «Añadir a pantalla de inicio». Después actívalo desde el icono.')
+      return
+    }
     if (Notification.permission === 'denied') {
       setPushPermissionDenied(true)
       notify('Las notificaciones están bloqueadas. Actívalas en los permisos de este sitio.')
