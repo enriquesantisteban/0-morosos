@@ -66,6 +66,23 @@ En **Informes** encontrarás las opciones para llevarte o compartir la informaci
 - **Perfil:** actualiza el nombre y la foto que aparecen en la aplicación.
 - **Resumen:** consulta de un vistazo los totales y la actividad reciente del piso.
 
+## Notificaciones push
+
+La aplicación puede mostrar notificaciones en el dispositivo, además de guardar los avisos dentro de **Notificaciones**. Se envían avisos cuando hay una solicitud nueva o resuelta, se añade, actualiza o elimina un gasto, o cambia el estado de un pago. El recordatorio mensual de pago se programa para el día 1 a las 08:00 UTC.
+
+Cada persona debe activar los avisos en cada dispositivo desde **Resumen > Pagos del piso / Tus pagos > Activar notificaciones** y aceptar el permiso del navegador. La suscripción queda asociada a la cuenta y al dispositivo.
+
+### iPhone y iPad
+
+Web Push en iOS requiere iOS/iPadOS 16.4 o posterior y que la web se añada a la pantalla de inicio como app web:
+
+1. Abre la web en Safari y pulsa **Compartir > Añadir a pantalla de inicio**.
+2. Activa **Abrir como app web** y pulsa **Añadir**.
+3. Abre la aplicación desde el nuevo icono, entra en **Resumen** y pulsa **Activar notificaciones**.
+4. Acepta el permiso de notificaciones. Después podrás revisar el permiso en los Ajustes de notificaciones de iOS.
+
+Añadir la web a la pantalla de inicio no concede el permiso automáticamente. Si ya se había rechazado, hay que habilitarlo en los ajustes del dispositivo.
+
 ## Consejos para mantener las cuentas claras
 
 - Registra el gasto en el mes al que corresponde.
