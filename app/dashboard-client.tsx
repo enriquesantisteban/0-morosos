@@ -776,7 +776,20 @@ const refreshDashboard = useCallback(async () => {
     }
   }, [refreshDashboard])
 
-  const renderPendingPaymentCard = ({ expense, payment, approval }: (typeof visiblePendingPayments)[number], compact = false) => <article className={'panel request-card member-pending-payment ' + (compact ? 'compact-payment-card' : '')} key={expense.id + payment.memberId} data-payment-id={approval?.id}><span className={'avatar request-avatar ' + (payment.status === 'pendiente' ? 'mint' : 'peach')}>{memberAvatarContent(payment.memberId, payment.name)}</span><div className="request-content"><div className="request-title-line"><h2>{expense.title}</h2><b>{euro(payment.amount)}</b></div>{(initialData.floor.role === 'admin' ? payment.status === 'pendiente' || payment.status === 'rechazado' : payment.status === 'pendiente' || payment.status === 'rechazado') && <p>{initialData.floor.role === 'admin' ? payment.status === 'pendiente' ? payment.name + ' indica que ha pagado este importe; confirma el pago cuando lo hayas comprobado.' : payment.name + ': pago rechazado, pendiente de volver a indicar.' : payment.status === 'pendiente' ? 'Has indicado que pagaste; espera a que la administraci\u00f3n lo confirme.' : 'El pago no se confirm\u00f3. Puedes volver a indicarlo cuando lo hayas realizado.'}</p>}</div>{initialData.floor.role === 'admin' ? <div className="request-actions">{approval && <button className="reject-button" onClick={() => void decidePayment(approval.id, 'rechazado')}>Rechazar</button>}<button type="button" className={'admin-payment-toggle admin-payment-state ' + (payment.status === 'confirmado' ? 'is-paid' : 'is-pending')} aria-label={'Marcar el pago de ' + payment.name + ' como pagado'} onClick={() => { if (approval) void decidePayment(approval.id, 'confirmado'); else void markMemberPaid(expense, payment) }}>{payment.status === 'confirmado' ? 'Pagado' : 'Pendiente'}</button></div> : payment.status === 'pendiente' ? <span className="payment-state">Pendiente de confirmar</span> : <button className="paid-button" onClick={() => void markPaid(expense)}>{payment.status === 'rechazado' ? 'Volver a marcar pagado' : 'Marcar mi parte pagada'}</button>}</article>
+  const renderPendingPaymentCard = ({ expense, payment, approval }: (typeof visiblePendingPayments)[number], compact = false) => <article className={'panel request-card member-pending-payment ' + (compact ? 'compact-payment-card' : '')} key={expense.id + payment.memberId} data-payment-id={approval?.id}>
+    <span className={'avatar request-avatar ' + (payment.status === 'pendiente' ? 'mint' : 'peach')}>{memberAvatarContent(payment.memberId, payment.name)}</span>
+    <div className="request-content">
+      <div className="request-title-line"><h2>{expense.title}</h2><b>{euro(payment.amount)}</b></div>
+      {(payment.status === 'pendiente' || payment.status === 'rechazado') && <p>{initialData.floor.role === 'admin' ? payment.status === 'pendiente' ? payment.name + ' indica que ha pagado este importe; confirma el pago cuando lo hayas comprobado.' : payment.name + ': pago rechazado, pendiente de volver a indicar.' : payment.status === 'pendiente' ? 'Has indicado que pagaste; espera a que la administración lo confirme.' : 'El pago no se confirmó. Puedes volver a marcarlo cuando lo hayas realizado.'}</p>}
+    </div>
+    {initialData.floor.role === 'admin' ? <div className="request-actions">
+      {payment.status === 'pendiente' && <span className="payment-state">Pendiente</span>}
+      {approval ? <>
+        <button className="reject-button" onClick={() => void decidePayment(approval.id, 'rechazado')}>Cancelar</button>
+        <button className="approve-button" onClick={() => void decidePayment(approval.id, 'confirmado')}>Aceptar</button>
+      </> : <button className="approve-button" onClick={() => void markMemberPaid(expense, payment)}>Marcar pagado</button>}
+    </div> : payment.status === 'pendiente' ? <span className="payment-state">Pendiente de confirmar</span> : <button className="paid-button" onClick={() => void markPaid(expense)}>{payment.status === 'rechazado' ? 'Volver a marcar pagado' : 'Marcar mi parte pagada'}</button>}
+  </article>
 
   async function enableNotifications() {
     if (!vapidPublicKey || !('Notification' in window) || !('serviceWorker' in navigator)) {
