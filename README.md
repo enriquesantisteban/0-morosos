@@ -24,7 +24,7 @@ En **Gastos**, pulsa **Añadir gasto** y completa el formulario:
 - **Periodo:** en los gastos que lo admiten, puedes añadir las fechas de inicio y fin. Son opcionales.
 - **Factura y nota:** añade un archivo o una aclaración cuando lo necesites y el formulario lo permita.
 
-Los gastos compartidos se reparten entre las personas que participan. Si registras un gasto privado, solo tú podrás verlo y no se repartirá entre el piso.
+Los gastos compartidos se reparten entre las personas que participan. Si registras un gasto privado, solo tú podrás verlo y no se repartirá entre el piso. Puedes usar un importe negativo en un gasto privado para anotar un descuento o una compra que ya hayas pagado por cuenta del alquiler; se restará de tu parte del mes y, si eres administrador/a, también del total mensual del piso. Los gastos compartidos deben tener un importe positivo.
 
 ### Elegir cómo se reparte
 

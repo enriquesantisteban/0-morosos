@@ -119,11 +119,11 @@ async function requireAdmin() {
   return context
 }
 
-function validateExpense(input: ExpenseInput) {
+function validateExpense(input: ExpenseInput, allowNegativePrivate = false) {
   const title = (input.title || '').trim() || input.type
   if (!title || title.length > 80) throw new Error('El concepto debe tener entre 1 y 80 caracteres.')
   if (!allowedTypes.includes(input.type as typeof allowedTypes[number])) throw new Error('Selecciona un tipo de gasto válido.')
-  if (!Number.isFinite(input.amount) || input.amount <= 0 || input.amount > 10000000) throw new Error('Introduce un importe válido.')
+  if (!Number.isFinite(input.amount) || Math.round(input.amount * 100) === 0 || input.amount < (allowNegativePrivate ? -10000000 : 0) || input.amount > 10000000) throw new Error('Introduce un importe válido.')
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date) || Number.isNaN(Date.parse(input.date))) throw new Error('La fecha no es válida.')
   if (input.periodStart && (!/^\d{4}-\d{2}-\d{2}$/.test(input.periodStart) || Number.isNaN(Date.parse(input.periodStart)))) throw new Error('La fecha de inicio del periodo no es válida.')
   if (input.periodEnd && (!/^\d{4}-\d{2}-\d{2}$/.test(input.periodEnd) || Number.isNaN(Date.parse(input.periodEnd)))) throw new Error('La fecha de fin del periodo no es válida.')
@@ -283,8 +283,8 @@ export async function getExpenseDetails(id: string) {
 export async function createExpense(input: ExpenseInput) {
   const context = await getMembership()
   const { user, floor } = context
-  const value = validateExpense(input)
-  const isPrivate = value.isPrivate === true
+  const isPrivate = input.isPrivate === true
+  const value = validateExpense(input, isPrivate)
   const memberRows = await db.select({ userId: members.userId }).from(members).where(eq(members.floorId, floor.id))
   const splitMode = input.splitMode || 'igual'
   const splitValues = isPrivate ? {} : validateSplit(value.amount, memberRows.map((member) => member.userId), splitMode, input.splitValues)
@@ -328,13 +328,13 @@ export async function createExpense(input: ExpenseInput) {
 
 export async function updateExpense(id: string, input: ExpenseInput) {
   const { user, membership, floor } = await getMembership()
-  const value = validateExpense(input)
-  const memberRows = await db.select({ userId: members.userId }).from(members).where(eq(members.floorId, floor.id))
-  const splitMode = input.splitMode || 'igual'
-  if (value.invoicePath && (!value.invoicePath.startsWith(`facturas/${floor.id}/`) || value.invoicePath.includes('..'))) throw new Error('La factura no pertenece a este piso.')
   const [previous] = await db.select().from(expenses).where(and(eq(expenses.id, id), eq(expenses.floorId, floor.id))).limit(1)
   if (!previous) throw new Error('No encontramos ese gasto en tu piso.')
   if (previous.isPrivate ? previous.createdBy !== user.id : membership.role !== 'admin' && floor.adminId !== user.id) throw new Error('No encontramos ese gasto en tu piso.')
+  const value = validateExpense(input, previous.isPrivate)
+  const memberRows = await db.select({ userId: members.userId }).from(members).where(eq(members.floorId, floor.id))
+  const splitMode = input.splitMode || 'igual'
+  if (value.invoicePath && (!value.invoicePath.startsWith(`facturas/${floor.id}/`) || value.invoicePath.includes('..'))) throw new Error('La factura no pertenece a este piso.')
   const splitValues = previous.isPrivate ? {} : validateSplit(value.amount, memberRows.map((member) => member.userId), splitMode, input.splitValues)
   const next = {
     title: value.title,
